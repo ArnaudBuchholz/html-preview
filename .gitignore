@@ -1,0 +1,9 @@
+node_modules/
+.superpowers/
+*.log
+
+# Machine-specific / generated (never publish — may embed absolute local paths)
+.mcp.json
+*.annotations.json
+scripts/
+docs/

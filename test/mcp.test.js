@@ -1,0 +1,259 @@
+/**
+ * test/mcp.test.js
+ * Integration tests for the MCP server (Task 6).
+ *
+ * Uses InMemoryTransport so no stdio pipe is needed. Each test spins up a fresh
+ * MCP server + Client pair against a temporary HTML file and tears everything
+ * down in a finally block so handles are always released.
+ */
+
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createMcpServer } from '../src/mcp/server.js';
+
+// Tests use a small waitMs so the suite is fast.
+const WAIT_MS = 50;
+
+const BASE_HTML = '<html><body><p>Hello world</p></body></html>';
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/** Create a tmp dir and HTML file, return { dir, file }. Caller must clean up. */
+async function makeTmpHtml() {
+  const dir = await mkdtemp(join(tmpdir(), 'html-review-mcp-'));
+  const file = join(dir, 'test.html');
+  await writeFile(file, BASE_HTML, 'utf8');
+  return { dir, file };
+}
+
+/**
+ * Wire up a fresh MCP server + Client pair.
+ * Returns { client, mcpSetup } — caller must close both when done.
+ */
+async function makePair(waitMs = WAIT_MS) {
+  const mcpSetup = createMcpServer({ waitMs });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  // Connect both sides concurrently — each blocks until the other is ready.
+  await Promise.all([
+    mcpSetup.connect(serverTransport),
+    client.connect(clientTransport),
+  ]);
+  return { client, mcpSetup };
+}
+
+/** Extract the text from a tool call result. */
+function getText(result) {
+  return result.content[0].text;
+}
+
+/** POST a comment to the review server (strips trailing slash from url). */
+async function postComment(url, payload) {
+  const base = url.replace(/\/$/, '');
+  const res = await fetch(`${base}/comment`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  assert.equal(res.status, 200);
+  return res.json();
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+describe('MCP server', () => {
+  // ── Test 1: start_review returns a URL and the server is reachable ──────────
+  it('start_review returns a URL and the server is reachable', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      const result = await client.callTool({
+        name: 'start_review',
+        arguments: { file },
+      });
+      const text = getText(result);
+      assert.ok(text.includes('http://'), `expected URL in response, got: ${text}`);
+
+      // Extract URL from response text.
+      const urlMatch = text.match(/http:\/\/[^\s]+/);
+      assert.ok(urlMatch, 'expected a URL in the response text');
+      const url = urlMatch[0];
+
+      // The server should be reachable and return the review page.
+      const res = await fetch(url);
+      assert.equal(res.status, 200, `expected 200 from ${url}`);
+      const html = await res.text();
+      assert.ok(
+        html.includes('html-review') || html.includes('Hello world'),
+        'expected page content to include review engine or original HTML',
+      );
+
+      // Clean up: stop the review.
+      await client.callTool({ name: 'stop_review', arguments: {} });
+    } finally {
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── Test 2: next_comment resolves with a posted comment ────────────────────
+  it('next_comment resolves with a posted comment', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      // Start a review.
+      const startResult = await client.callTool({
+        name: 'start_review',
+        arguments: { file },
+      });
+      const urlMatch = getText(startResult).match(/http:\/\/[^\s]+/);
+      assert.ok(urlMatch, 'expected a URL in start_review response');
+      const url = urlMatch[0];
+
+      // Post a comment to the review server directly.
+      const commentPayload = {
+        threadId: 'thread-1',
+        commentId: 'cmt-1',
+        anchor: 'p:first-child',
+        comment: 'This is a test comment',
+      };
+      await postComment(url, commentPayload);
+
+      // next_comment should resolve with the comment payload.
+      const nextResult = await client.callTool({
+        name: 'next_comment',
+        arguments: {},
+      });
+      const text = getText(nextResult);
+      const parsed = JSON.parse(text);
+      assert.equal(parsed.threadId, 'thread-1', 'expected threadId in comment');
+      assert.equal(parsed.comment, 'This is a test comment', 'expected comment text');
+      assert.equal(parsed.file, file, 'expected file path in comment payload');
+    } finally {
+      await client.callTool({ name: 'stop_review', arguments: {} }).catch(() => {});
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── Test 3: next_comment with no pending comment returns "call again" ──────
+  it('next_comment with no pending comment returns "call again" text', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      await client.callTool({ name: 'start_review', arguments: { file } });
+
+      // No comment posted — should time out and return the "call again" message.
+      const result = await client.callTool({
+        name: 'next_comment',
+        arguments: {},
+      });
+      const text = getText(result);
+      assert.ok(
+        text.includes('call next_comment again'),
+        `expected "call next_comment again" message, got: ${text}`,
+      );
+    } finally {
+      await client.callTool({ name: 'stop_review', arguments: {} }).catch(() => {});
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── Test 4: post_reply adds an ai_* reply to the sidecar ──────────────────
+  it('post_reply adds an ai_* reply to the sidecar file', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      // Start review and post a comment so a thread exists.
+      const startResult = await client.callTool({
+        name: 'start_review',
+        arguments: { file },
+      });
+      const urlMatch = getText(startResult).match(/http:\/\/[^\s]+/);
+      const url = urlMatch[0];
+      await postComment(url, {
+        threadId: 'thread-reply',
+        commentId: 'cmt-reply',
+        anchor: 'p',
+        comment: 'Please reply to me',
+      });
+      // Drain the comment from the queue.
+      await client.callTool({ name: 'next_comment', arguments: {} });
+
+      // Post a reply.
+      const replyResult = await client.callTool({
+        name: 'post_reply',
+        arguments: { threadId: 'thread-reply', text: 'AI reply here' },
+      });
+      assert.ok(
+        getText(replyResult).includes('Reply posted'),
+        `expected ok text, got: ${getText(replyResult)}`,
+      );
+
+      // Read sidecar and assert an ai_* reply exists.
+      const sidecarFile = `${file}.annotations.json`;
+      const raw = await readFile(sidecarFile, 'utf8');
+      const annotations = JSON.parse(raw);
+      const thread = annotations.find((a) => a.id === 'thread-reply');
+      assert.ok(thread, 'expected thread-reply annotation to exist');
+      const aiReply = thread.comments.find(
+        (c) => c.id.startsWith('ai_') && c.text === 'AI reply here',
+      );
+      assert.ok(aiReply, 'expected ai_* reply in thread comments');
+    } finally {
+      await client.callTool({ name: 'stop_review', arguments: {} }).catch(() => {});
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── Test 5: stop_review while next_comment is in flight ────────────────────
+  it('stop_review while next_comment is in flight resolves it cleanly', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      await client.callTool({ name: 'start_review', arguments: { file } });
+
+      // Start next_comment without awaiting — it will block waiting for a comment.
+      const nextCommentPromise = client.callTool({
+        name: 'next_comment',
+        arguments: {},
+      });
+
+      // Give the in-flight call a moment to reach the server and start waiting.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      // stop_review should close the queue, unblocking next_comment.
+      const stopResult = await client.callTool({
+        name: 'stop_review',
+        arguments: {},
+      });
+      assert.ok(
+        getText(stopResult).includes('stopped') || getText(stopResult).includes('No active'),
+        `expected ok from stop_review, got: ${getText(stopResult)}`,
+      );
+
+      // The in-flight next_comment should resolve with "Review stopped."
+      const nextResult = await nextCommentPromise;
+      const text = getText(nextResult);
+      assert.ok(
+        text === 'Review stopped.' || text.includes('Review stopped'),
+        `expected "Review stopped." from in-flight next_comment, got: ${text}`,
+      );
+    } finally {
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
