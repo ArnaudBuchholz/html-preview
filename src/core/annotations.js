@@ -103,6 +103,17 @@ export function addReply(anns, { threadId, replyId, text, date }) {
   );
 }
 
+/**
+ * Remove a thread by id. Returns the array unchanged if the thread is not found.
+ *
+ * @param {Annotation[]} anns
+ * @param {string} threadId
+ * @returns {Annotation[]}
+ */
+export function removeThread(anns, threadId) {
+  return anns.filter((a) => a.id !== threadId);
+}
+
 // ---------------------------------------------------------------------------
 // HTML injection
 // ---------------------------------------------------------------------------

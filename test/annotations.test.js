@@ -10,6 +10,7 @@ import {
   saveAnnotations,
   addComment,
   addReply,
+  removeThread,
   mergeIntoHtml,
   buildAnnotationsScriptTag,
 } from '../src/core/annotations.js';
@@ -191,6 +192,24 @@ test('mergeIntoHtml preserves $-sequences in comment text (no String.replace exp
     result.indexOf('</script>')
   );
   assert.equal(JSON.parse(inner)[0].comments[0].text, 'price is $& big, see $1 and $$');
+});
+
+// --- removeThread ---
+test('removeThread removes the named thread', () => {
+  const anns = [
+    { id: 'a', anchor: null, comments: [] },
+    { id: 'b', anchor: null, comments: [] },
+  ];
+  const result = removeThread(anns, 'a');
+  assert.equal(result.length, 1);
+  assert.equal(result[0].id, 'b');
+});
+
+test('removeThread is a no-op for an unknown threadId', () => {
+  const anns = [{ id: 'a', anchor: null, comments: [] }];
+  const result = removeThread(anns, 'missing');
+  assert.equal(result.length, 1);
+  assert.equal(result[0].id, 'a');
 });
 
 test('mergeIntoHtml inserts before the LAST </body> (matches buildPage placement)', () => {
