@@ -94,10 +94,12 @@
     // the text()[n] / element indices that later XPaths depend on; resolving
     // up front keeps every anchor evaluating against the same unmodified DOM.
     const resolved = [];
+    const orphanedIds = new Set();
     annotations.forEach(ann => {
       if (!ann.anchor) return;
       const range = deserialiseRange(ann.anchor);
       if (range) resolved.push({ ann, range });
+      else orphanedIds.add(ann.id);
     });
     // Wrap in reverse document order so that for NON-overlapping ranges each
     // surroundContents only mutates DOM at/after the current range, leaving the
@@ -115,6 +117,7 @@
         /* skip a range that can no longer be cleanly wrapped (e.g. overlap) */
       }
     });
+    renderOverlay(orphanedIds);
   }
 
   /* ── Markdown renderer (for ai_-prefixed AI replies) ── */
@@ -266,7 +269,75 @@
     });
   }
 
+  function renderOverlay(orphanedIds) {
+    const list = document.getElementById('ann-overlay-list');
+    const countEl = document.getElementById('ann-overlay-count');
+    if (!list) return;
+    list.innerHTML = '';
+    const visible = annotations.filter(a => a.comments && a.comments.length > 0);
+    if (visible.length === 0) {
+      list.innerHTML = '<div class="ann-overlay-empty">No comments yet</div>';
+    } else {
+      visible.forEach(ann => {
+        const isOrphaned = orphanedIds.has(ann.id);
+        const item = document.createElement('div');
+        item.className = 'ann-overlay-item';
+        const quote = ann.anchor?.quote || '(no anchor)';
+        const n = ann.comments.length;
+        const orphanBadge = isOrphaned
+          ? '<span class="ann-overlay-orphaned">orphaned</span>'
+          : '';
+        item.innerHTML =
+          '<div class="ann-overlay-info">' +
+            '<div class="ann-overlay-quote">' + escHtml(quote) + orphanBadge + '</div>' +
+            '<div class="ann-overlay-meta">' + n + ' comment' + (n !== 1 ? 's' : '') + '</div>' +
+          '</div>' +
+          '<button class="ann-overlay-resolve" data-tid="' + escHtml(ann.id) + '">Resolve</button>';
+        item.querySelector('.ann-overlay-info').addEventListener('click', () => {
+          openThread(ann.id);
+          document.getElementById('ann-overlay').classList.remove('open');
+        });
+        item.querySelector('.ann-overlay-resolve').addEventListener('click', e => {
+          e.stopPropagation();
+          resolveThread(ann.id);
+        });
+        list.appendChild(item);
+      });
+    }
+    if (countEl) countEl.textContent = orphanedIds.size > 0 ? String(orphanedIds.size) : '';
+  }
+
+  function resolveThread(threadId) {
+    const removedAnn = annotations.find(a => a.id === threadId);
+    annotations = annotations.filter(a => a.id !== threadId);
+    if (activeAnnId === threadId) {
+      activeAnnId = null;
+      document.getElementById('ann-thread').classList.remove('open');
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+    applyHighlights();
+    fetch('/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId }),
+    }).catch(() => {
+      if (removedAnn) {
+        annotations.push(removedAnn);
+        applyHighlights();
+      }
+    });
+  }
+
   document.getElementById('ann-thread-close').addEventListener('click', closeThread);
+  document.getElementById('ann-thread-resolve').addEventListener('click', () => {
+    if (activeAnnId) resolveThread(activeAnnId);
+  });
+  document.getElementById('ann-overlay-btn').addEventListener('click', () => {
+    document.getElementById('ann-overlay').classList.toggle('open');
+  });
+  document.getElementById('ann-overlay-close').addEventListener('click', () => {
+    document.getElementById('ann-overlay').classList.remove('open');
+  });
   document.getElementById('ann-compose-cancel').addEventListener('click', () => {
     document.getElementById('ann-compose-text').value = '';
   });

@@ -53,3 +53,19 @@ test('engineHtml() embeds non-empty engine.client.js content', () => {
   assert.ok(m, 'should have a <script>…</script> block');
   assert.ok(m[1].trim().length > 0, 'embedded JS should not be empty');
 });
+
+test('engineHtml() contains #ann-overlay-btn FAB', () => {
+  const html = engineHtml();
+  assert.ok(html.includes('id="ann-overlay-btn"'), 'should contain the overlay FAB button');
+});
+
+test('engineHtml() contains #ann-overlay panel with #ann-overlay-list', () => {
+  const html = engineHtml();
+  assert.ok(html.includes('id="ann-overlay"'), 'should contain the overlay panel');
+  assert.ok(html.includes('id="ann-overlay-list"'), 'should contain the overlay list container');
+});
+
+test('engineHtml() contains #ann-thread-resolve button in sidebar', () => {
+  const html = engineHtml();
+  assert.ok(html.includes('id="ann-thread-resolve"'), 'thread sidebar should have a resolve button');
+});

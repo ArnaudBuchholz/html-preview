@@ -36,6 +36,7 @@ export function engineHtml() {
     '<div id="ann-thread">\n' +
     '  <div id="ann-thread-header">\n' +
     '    <span id="ann-thread-title">Comments</span>\n' +
+    '    <button id="ann-thread-resolve" title="Resolve thread">Resolve</button>\n' +
     '    <button id="ann-thread-close" title="Close">✕</button>\n' +
     '  </div>\n' +
     '  <div id="ann-thread-quote"></div>\n' +
@@ -58,6 +59,18 @@ export function engineHtml() {
 
     '<!-- ── Toast container ── -->\n' +
     '<div id="ann-toast-container"></div>\n\n' +
+
+    '<!-- ── Comments overlay FAB ── -->\n' +
+    '<button id="ann-overlay-btn" title="All comments">💬 <span id="ann-overlay-count"></span></button>\n\n' +
+
+    '<!-- ── Comments overlay panel ── -->\n' +
+    '<div id="ann-overlay">\n' +
+    '  <div id="ann-overlay-header">\n' +
+    '    <span>All Comments</span>\n' +
+    '    <button id="ann-overlay-close" title="Close">✕</button>\n' +
+    '  </div>\n' +
+    '  <div id="ann-overlay-list"></div>\n' +
+    '</div>\n\n' +
 
     `<script>${js}</script>\n`
   );

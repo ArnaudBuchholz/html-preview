@@ -15,6 +15,7 @@ import {
   saveAnnotations,
   addComment,
   addReply,
+  removeThread,
   mergeIntoHtml,
 } from './annotations.js';
 import { buildPage } from './inject.js';
@@ -174,6 +175,34 @@ export async function createReviewServer({ file, port = 0, hostname = '127.0.0.1
           const { toast, ...rest } = payload;
           broadcast('reload', rest);
           if (toast) broadcast('toast', { message: toast });
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true }));
+        },
+      },
+
+      // ── POST /resolve ─────────────────────────────────────────────────────────
+      {
+        match: /^\/resolve$/,
+        method: 'POST',
+        custom: async (req, res) => {
+          let payload = {};
+          try {
+            const parsed = await body(req);
+            if (parsed && typeof parsed === 'object' && !Buffer.isBuffer(parsed)) payload = parsed;
+          } catch { /* treat as {} */ }
+          const { threadId } = payload;
+          if (threadId) {
+            let changed = false;
+            await serializedMutation(async () => {
+              let anns = await loadAnnotations(file);
+              if (anns.some(a => a.id === threadId)) {
+                anns = removeThread(anns, threadId);
+                await saveAnnotations(file, anns);
+                changed = true;
+              }
+            });
+            if (changed) broadcast('reload', {});
+          }
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: true }));
         },

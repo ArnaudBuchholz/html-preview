@@ -365,4 +365,79 @@ describe('createReviewServer', () => {
       );
     });
   });
+
+  it('POST /resolve removes the named thread from the sidecar and broadcasts reload', async () => {
+    await withServer(async (server, file) => {
+      // Seed a thread
+      await fetch(`${server.url}comment`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          threadId: 'thread-resolve',
+          commentId: 'c-resolve-1',
+          anchor: '#p-1',
+          comment: 'to be resolved',
+          quote: 'Hello world',
+          history: [],
+        }),
+      });
+      await server.queue.waitForNext({ timeoutMs: 500 });
+
+      const sse = await openSse(`${server.url}events`);
+      try {
+        const reloadPromise = sse.readUntil('event: reload', 2000);
+
+        const res = await fetch(`${server.url}resolve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ threadId: 'thread-resolve' }),
+        });
+        assert.equal(res.status, 200);
+        assert.deepEqual(await res.json(), { ok: true });
+
+        await reloadPromise;
+
+        const sidecar = JSON.parse(await readFile(`${file}.annotations.json`, 'utf8'));
+        assert.ok(
+          !sidecar.some((a) => a.id === 'thread-resolve'),
+          'resolved thread must not be in the sidecar'
+        );
+      } finally {
+        await sse.close();
+      }
+    });
+  });
+
+  it('POST /resolve with unknown threadId returns ok:true (no-op)', async () => {
+    await withServer(async (server) => {
+      const res = await fetch(`${server.url}resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ threadId: 'does-not-exist' }),
+      });
+      assert.equal(res.status, 200);
+      assert.deepEqual(await res.json(), { ok: true });
+    });
+  });
+
+  it('POST /resolve with unknown threadId does not broadcast a reload event', async () => {
+    await withServer(async (server) => {
+      const sse = await openSse(`${server.url}events`);
+      try {
+        await fetch(`${server.url}resolve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ threadId: 'does-not-exist' }),
+        });
+
+        await assert.rejects(
+          sse.readUntil('event: reload', 300),
+          /Timeout/,
+          'an unknown threadId must not broadcast a reload event'
+        );
+      } finally {
+        await sse.close();
+      }
+    });
+  });
 });
