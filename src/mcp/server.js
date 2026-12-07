@@ -100,7 +100,7 @@ export function createMcpServer(options = {}) {
     {
       description:
         'Wait for the next comment from a reviewer. ' +
-        'Returns the comment payload (threadId, anchor, comment, quote, file) plus ' +
+        'Returns the comment payload (threadId, commentId, anchor, comment, quote, file) plus ' +
         'fileChangedSinceLastComment — a best-effort hint based on file mtime: re-read the HTML only when true. ' +
         'history is omitted by default since it is already in your context window; pass full: true if your context was compacted. ' +
         'Returns "call next_comment again" if none arrived yet. ' +
@@ -145,6 +145,9 @@ export function createMcpServer(options = {}) {
 
       // A comment arrived: build the payload.
       // Determine whether the HTML file changed since the last comment.
+      // Note: this stat runs (and updates lastCommentFileMtime) even when full:true is
+      // requested — a compacted-context agent re-reads the file, so the next default
+      // call correctly sees "unchanged" if nothing touched the file in between.
       let fileChangedSinceLastComment = true;
       try {
         const { mtimeMs } = await stat(activeFile);
