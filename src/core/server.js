@@ -192,12 +192,16 @@ export async function createReviewServer({ file, port = 0, hostname = '127.0.0.1
           } catch { /* treat as {} */ }
           const { threadId } = payload;
           if (threadId) {
+            let changed = false;
             await serializedMutation(async () => {
               let anns = await loadAnnotations(file);
-              anns = removeThread(anns, threadId);
-              await saveAnnotations(file, anns);
+              if (anns.some(a => a.id === threadId)) {
+                anns = removeThread(anns, threadId);
+                await saveAnnotations(file, anns);
+                changed = true;
+              }
             });
-            broadcast('reload', {});
+            if (changed) broadcast('reload', {});
           }
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: true }));

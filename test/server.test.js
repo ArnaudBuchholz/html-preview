@@ -419,4 +419,25 @@ describe('createReviewServer', () => {
       assert.deepEqual(await res.json(), { ok: true });
     });
   });
+
+  it('POST /resolve with unknown threadId does not broadcast a reload event', async () => {
+    await withServer(async (server) => {
+      const sse = await openSse(`${server.url}events`);
+      try {
+        await fetch(`${server.url}resolve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ threadId: 'does-not-exist' }),
+        });
+
+        await assert.rejects(
+          sse.readUntil('event: reload', 300),
+          /Timeout/,
+          'an unknown threadId must not broadcast a reload event'
+        );
+      } finally {
+        await sse.close();
+      }
+    });
+  });
 });

@@ -430,3 +430,23 @@ test('clicking resolve in overlay removes thread and POSTs /resolve', () => {
   assert.ok(fetchCalls.some(c => c.url === '/resolve'),
     'resolve must POST to /resolve');
 });
+
+test('resolve rolls back annotation when POST /resolve fails', async () => {
+  const anns = [
+    { id: 'rollback1', anchor: null, comments: [{ id: 'c1', text: 'hi', date: '2026-01-01' }] },
+  ];
+  const { dom } = makeDOM(anns);
+  dom.window.fetch = async () => { throw new Error('network error'); };
+
+  const list = dom.window.document.getElementById('ann-overlay-list');
+  const resolveBtn = list.querySelector('.ann-overlay-resolve');
+  resolveBtn.dispatchEvent(new dom.window.Event('click'));
+
+  assert.equal(list.querySelectorAll('.ann-overlay-item').length, 0,
+    'thread optimistically removed immediately');
+
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.equal(list.querySelectorAll('.ann-overlay-item').length, 1,
+    'annotation restored after fetch failure');
+});

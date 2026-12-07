@@ -308,6 +308,7 @@
   }
 
   function resolveThread(threadId) {
+    const removedAnn = annotations.find(a => a.id === threadId);
     annotations = annotations.filter(a => a.id !== threadId);
     if (activeAnnId === threadId) {
       activeAnnId = null;
@@ -319,7 +320,12 @@
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ threadId }),
-    }).catch(() => {});
+    }).catch(() => {
+      if (removedAnn) {
+        annotations.push(removedAnn);
+        applyHighlights();
+      }
+    });
   }
 
   document.getElementById('ann-thread-close').addEventListener('click', closeThread);
