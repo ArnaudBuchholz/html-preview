@@ -176,3 +176,75 @@ mark.ann-mark.ann-active { background: #fbbf24; outline: 2px solid #f59e0b; outl
   white-space: nowrap;
 }
 .ann-toast.visible { opacity: 1; }
+
+/* ── Comments overlay FAB ── */
+#ann-overlay-btn {
+  position: fixed; bottom: 1.2rem; left: 1.2rem;
+  background: #1a1a2e; color: #fff;
+  border: none; border-radius: 20px; padding: .4rem .9rem;
+  font-size: .8rem; font-weight: 600; cursor: pointer;
+  z-index: 999; box-shadow: 0 4px 14px rgba(0,0,0,.25);
+  display: flex; align-items: center; gap: .4rem;
+}
+#ann-overlay-btn:hover { background: #0f3460; }
+#ann-overlay-count {
+  background: #f59e0b; color: #fff;
+  border-radius: 10px; padding: 0 .45rem;
+  font-size: .72rem; font-weight: 700; min-width: 1.1rem;
+  text-align: center; display: inline-block;
+}
+#ann-overlay-count:empty { display: none; }
+
+/* ── Comments overlay panel ── */
+#ann-overlay {
+  display: none;
+  position: fixed; bottom: 4rem; left: 1.2rem;
+  width: min(320px, 90vw); max-height: 60vh;
+  background: #fff; border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0,0,0,.18);
+  z-index: 1000; flex-direction: column; overflow: hidden;
+}
+#ann-overlay.open { display: flex; }
+#ann-overlay-header {
+  background: #0f3460; color: #fff;
+  padding: .7rem 1rem;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: .88rem; font-weight: 700; flex-shrink: 0;
+}
+#ann-overlay-close {
+  background: none; border: none; color: #fff;
+  font-size: 1rem; cursor: pointer; padding: 0 .2rem;
+}
+#ann-overlay-list { overflow-y: auto; padding: .4rem .6rem; }
+.ann-overlay-empty { color: #aaa; font-size: .82rem; text-align: center; padding: 1.5rem 0; }
+.ann-overlay-item {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: .5rem; padding: .5rem .4rem;
+  border-bottom: 1px solid #f0f0f0; cursor: pointer;
+}
+.ann-overlay-item:last-child { border-bottom: none; }
+.ann-overlay-item:hover { background: #f7f8ff; }
+.ann-overlay-info { flex: 1; min-width: 0; }
+.ann-overlay-quote {
+  font-size: .78rem; color: #555; font-style: italic;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ann-overlay-meta { font-size: .72rem; color: #999; margin-top: .15rem; }
+.ann-overlay-orphaned {
+  display: inline-block; background: #fef3c7; color: #b45309;
+  border-radius: 4px; padding: 0 .3rem; font-size: .68rem; font-weight: 600;
+  vertical-align: middle; margin-left: .3rem;
+}
+.ann-overlay-resolve {
+  background: none; border: 1px solid #d1d5db; border-radius: 5px;
+  color: #9ca3af; font-size: .72rem; cursor: pointer; padding: .2rem .4rem;
+  flex-shrink: 0; white-space: nowrap;
+}
+.ann-overlay-resolve:hover { border-color: #ef4444; color: #ef4444; }
+
+/* ── Resolve button in thread sidebar header ── */
+#ann-thread-resolve {
+  background: none; border: 1px solid rgba(255,255,255,.4); border-radius: 5px;
+  color: #fff; font-size: .75rem; cursor: pointer; padding: .2rem .5rem;
+}
+#ann-thread-resolve:hover { background: rgba(255,255,255,.15); }
