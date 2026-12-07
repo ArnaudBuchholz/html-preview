@@ -9,6 +9,7 @@
  *   await connect(transport);
  */
 
+import { stat } from 'node:fs/promises';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { createReviewServer } from '../core/server.js';
@@ -32,6 +33,9 @@ export function createMcpServer(options = {}) {
 
   /** The file path of the active review (needed to include in comment payloads). */
   let activeFile = null;
+
+  /** The mtime (ms) of the HTML file at the time of the last next_comment call. null = fresh session. */
+  let lastCommentFileMtime = null;
 
   const server = new McpServer({
     name: 'html-review',
@@ -75,6 +79,7 @@ export function createMcpServer(options = {}) {
       }
       activeReview = await createReviewServer({ file, port, hostname });
       activeFile = file;
+      lastCommentFileMtime = null;
       return {
         content: [
           {
@@ -95,11 +100,21 @@ export function createMcpServer(options = {}) {
     {
       description:
         'Wait for the next comment from a reviewer. ' +
-        'Returns the comment payload, or a message to call again if none arrived yet. ' +
+        'Returns the comment payload (threadId, anchor, comment, quote, file) plus ' +
+        'fileChangedSinceLastComment — a best-effort hint based on file mtime: re-read the HTML only when true. ' +
+        'history is omitted by default since it is already in your context window; pass full: true if your context was compacted. ' +
+        'Returns "call next_comment again" if none arrived yet. ' +
         'Call repeatedly until stop_review is called.',
-      inputSchema: {},
+      inputSchema: {
+        full: z
+          .boolean()
+          .optional()
+          .describe(
+            'Pass true if your context was compacted; restores history and file without the fileChangedSinceLastComment flag.',
+          ),
+      },
     },
-    async () => {
+    async ({ full } = {}) => {
       if (!activeReview) {
         return {
           content: [
@@ -128,12 +143,27 @@ export function createMcpServer(options = {}) {
         };
       }
 
-      // A comment arrived: include the file path in the payload.
+      // A comment arrived: build the payload.
+      // Determine whether the HTML file changed since the last comment.
+      let fileChangedSinceLastComment = true;
+      try {
+        const { mtimeMs } = await stat(activeFile);
+        fileChangedSinceLastComment = lastCommentFileMtime === null || mtimeMs !== lastCommentFileMtime;
+        lastCommentFileMtime = mtimeMs;
+      } catch {
+        // File unreadable: default to true so agent re-reads rather than trusting stale context.
+        lastCommentFileMtime = null;
+      }
+
+      const { history: _history, ...commentWithoutHistory } = result.comment;
+      const payload = full
+        ? { ...result.comment, file: activeFile }
+        : { ...commentWithoutHistory, file: activeFile, fileChangedSinceLastComment };
       return {
         content: [
           {
             type: 'text',
-            text: JSON.stringify({ ...result.comment, file: activeFile }),
+            text: JSON.stringify(payload),
           },
         ],
       };
@@ -222,6 +252,7 @@ export function createMcpServer(options = {}) {
       const review = activeReview;
       activeReview = null;
       activeFile = null;
+      lastCommentFileMtime = null;
       await review.close();
       return {
         content: [{ type: 'text', text: 'Review stopped.' }],
