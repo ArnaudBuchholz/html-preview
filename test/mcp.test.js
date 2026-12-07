@@ -218,6 +218,162 @@ describe('MCP server', () => {
     }
   });
 
+  // ── Test T1a: default payload omits history ────────────────────────────────
+  it('next_comment default payload omits history (already in context)', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      const startResult = await client.callTool({ name: 'start_review', arguments: { file } });
+      const url = getText(startResult).match(/http:\/\/[^\s]+/)[0];
+      await postComment(url, {
+        threadId: 't-nohist',
+        commentId: 'c-nohist',
+        anchor: 'p',
+        comment: 'no history test',
+        history: [{ id: 'old', text: 'old comment', date: '2026-01-01' }],
+      });
+      const result = await client.callTool({ name: 'next_comment', arguments: {} });
+      const parsed = JSON.parse(getText(result));
+      assert.ok(!('history' in parsed), 'default payload must not include history');
+    } finally {
+      await client.callTool({ name: 'stop_review', arguments: {} }).catch(() => {});
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── Test T1b: default payload has fileChangedSinceLastComment ──────────────
+  it('next_comment default payload includes fileChangedSinceLastComment', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      const startResult = await client.callTool({ name: 'start_review', arguments: { file } });
+      const url = getText(startResult).match(/http:\/\/[^\s]+/)[0];
+      await postComment(url, { threadId: 't-flag', commentId: 'c-flag', anchor: 'p', comment: 'flag test' });
+      const result = await client.callTool({ name: 'next_comment', arguments: {} });
+      const parsed = JSON.parse(getText(result));
+      assert.ok('fileChangedSinceLastComment' in parsed, 'default payload must include fileChangedSinceLastComment');
+      assert.equal(typeof parsed.fileChangedSinceLastComment, 'boolean', 'fileChangedSinceLastComment must be a boolean');
+    } finally {
+      await client.callTool({ name: 'stop_review', arguments: {} }).catch(() => {});
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── Test T1c: full:true restores history and omits the flag ───────────────
+  it('next_comment full:true returns history and no fileChangedSinceLastComment', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      const startResult = await client.callTool({ name: 'start_review', arguments: { file } });
+      const url = getText(startResult).match(/http:\/\/[^\s]+/)[0];
+      await postComment(url, {
+        threadId: 't-full',
+        commentId: 'c-full',
+        anchor: 'p',
+        comment: 'full test',
+        history: [{ id: 'h1', text: 'prior', date: '2026-01-01' }],
+      });
+      const result = await client.callTool({ name: 'next_comment', arguments: { full: true } });
+      const parsed = JSON.parse(getText(result));
+      assert.ok('history' in parsed, 'full:true payload must include history');
+      assert.ok(!('fileChangedSinceLastComment' in parsed), 'full:true must not include fileChangedSinceLastComment');
+      assert.equal(parsed.file, file, 'full:true must include file');
+    } finally {
+      await client.callTool({ name: 'stop_review', arguments: {} }).catch(() => {});
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── Test T1d: first comment in fresh session → fileChangedSinceLastComment:true
+  it('next_comment first comment in a session sets fileChangedSinceLastComment true', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      const startResult = await client.callTool({ name: 'start_review', arguments: { file } });
+      const url = getText(startResult).match(/http:\/\/[^\s]+/)[0];
+      await postComment(url, { threadId: 't-first', commentId: 'c-first', anchor: 'p', comment: 'first' });
+      const result = await client.callTool({ name: 'next_comment', arguments: {} });
+      const parsed = JSON.parse(getText(result));
+      assert.equal(parsed.fileChangedSinceLastComment, true,
+        'first comment must set fileChangedSinceLastComment:true (file not yet read by agent)');
+    } finally {
+      await client.callTool({ name: 'stop_review', arguments: {} }).catch(() => {});
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── Test T1e: false path — second comment with file unchanged ─────────────
+  it('next_comment fileChangedSinceLastComment is false on second comment (file unchanged)', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      const startResult = await client.callTool({ name: 'start_review', arguments: { file } });
+      const url = getText(startResult).match(/http:\/\/[^\s]+/)[0];
+
+      // Comment #1 — first call in session, must be true (baseline established)
+      await postComment(url, { threadId: 't-e1', commentId: 'c-e1', anchor: 'p', comment: 'first' });
+      const r1 = await client.callTool({ name: 'next_comment', arguments: {} });
+      const p1 = JSON.parse(getText(r1));
+      assert.equal(p1.fileChangedSinceLastComment, true, 'first comment must be true');
+
+      // Comment #2 — file not touched → must be false
+      await postComment(url, { threadId: 't-e2', commentId: 'c-e2', anchor: 'p', comment: 'second' });
+      const r2 = await client.callTool({ name: 'next_comment', arguments: {} });
+      const p2 = JSON.parse(getText(r2));
+      assert.equal(p2.fileChangedSinceLastComment, false, 'second comment without file change must be false');
+
+      // Modify the file, comment #3 — must be true again
+      await writeFile(file, '<html><body><p>Updated content</p></body></html>', 'utf8');
+      await postComment(url, { threadId: 't-e3', commentId: 'c-e3', anchor: 'p', comment: 'third' });
+      const r3 = await client.callTool({ name: 'next_comment', arguments: {} });
+      const p3 = JSON.parse(getText(r3));
+      assert.equal(p3.fileChangedSinceLastComment, true, 'third comment after file modification must be true');
+    } finally {
+      await client.callTool({ name: 'stop_review', arguments: {} }).catch(() => {});
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── Test T1f: session restart resets the mtime baseline ───────────────────
+  it('next_comment first comment after stop+start returns fileChangedSinceLastComment true', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      // First session: post a comment, drain it (mtime baseline recorded)
+      const s1 = await client.callTool({ name: 'start_review', arguments: { file } });
+      const url1 = getText(s1).match(/http:\/\/[^\s]+/)[0];
+      await postComment(url1, { threadId: 'ta', commentId: 'ca', anchor: 'p', comment: 'session1' });
+      const ra = await client.callTool({ name: 'next_comment', arguments: {} });
+      assert.equal(JSON.parse(getText(ra)).fileChangedSinceLastComment, true, 'precondition: first call true');
+
+      // Post a second comment without modifying the file (mtime baseline now recorded as "current")
+      await postComment(url1, { threadId: 'tb', commentId: 'cb', anchor: 'p', comment: 'session1-2' });
+      const rb = await client.callTool({ name: 'next_comment', arguments: {} });
+      assert.equal(JSON.parse(getText(rb)).fileChangedSinceLastComment, false, 'precondition: second call false');
+
+      // Stop and restart — the baseline must be cleared
+      await client.callTool({ name: 'stop_review', arguments: {} });
+      const s2 = await client.callTool({ name: 'start_review', arguments: { file } });
+      const url2 = getText(s2).match(/http:\/\/[^\s]+/)[0];
+
+      // First comment in the new session must be true even though the file wasn't modified
+      await postComment(url2, { threadId: 'tc', commentId: 'cc', anchor: 'p', comment: 'session2' });
+      const rc = await client.callTool({ name: 'next_comment', arguments: {} });
+      const p = JSON.parse(getText(rc));
+      assert.equal(p.fileChangedSinceLastComment, true,
+        'first comment in new session must be true (mtime baseline was reset by stop_review)');
+    } finally {
+      await client.callTool({ name: 'stop_review', arguments: {} }).catch(() => {});
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   // ── Test 5: stop_review while next_comment is in flight ────────────────────
   it('stop_review while next_comment is in flight resolves it cleanly', async () => {
     const { dir, file } = await makeTmpHtml();
