@@ -44,6 +44,7 @@ function makeDOM(annotations, hash = '') {
 <div id="ann-thread">
   <div id="ann-thread-header">
     <span id="ann-thread-title">Comments</span>
+    <button id="ann-thread-resolve">Resolve</button>
     <button id="ann-thread-close">✕</button>
   </div>
   <div id="ann-thread-quote"></div>
@@ -62,6 +63,14 @@ function makeDOM(annotations, hash = '') {
   <span id="ann-save-msg">✓ Saved</span>
 </div>
 <div id="ann-toast-container"></div>
+<button id="ann-overlay-btn"><span id="ann-overlay-count"></span></button>
+<div id="ann-overlay">
+  <div id="ann-overlay-header">
+    <span>All Comments</span>
+    <button id="ann-overlay-close">✕</button>
+  </div>
+  <div id="ann-overlay-list"></div>
+</div>
 </body></html>`;
 
   const dom = new JSDOM(html, {
@@ -358,4 +367,66 @@ test('#2: overlapping annotations render without throwing (at least one highligh
   const { dom } = makeDOM(annotations);
   const marks = dom.window.document.querySelectorAll('mark.ann-mark');
   assert.ok(marks.length >= 1, 'at least one overlapping annotation must still highlight');
+});
+
+// ---------------------------------------------------------------------------
+// Overlay tests
+// ---------------------------------------------------------------------------
+
+test('overlay lists all annotation threads with comments on load', () => {
+  const anns = [
+    { id: 'ov1', anchor: null, comments: [{ id: 'c1', text: 'hi', date: '2026-01-01' }] },
+    { id: 'ov2', anchor: null, comments: [{ id: 'c2', text: 'bye', date: '2026-01-01' }] },
+  ];
+  const { dom } = makeDOM(anns);
+  const list = dom.window.document.getElementById('ann-overlay-list');
+  assert.equal(list.querySelectorAll('.ann-overlay-item').length, 2,
+    'overlay must list all threads that have comments');
+});
+
+test('overlay marks threads whose anchor cannot be resolved', () => {
+  const anns = [
+    {
+      id: 'orphan',
+      anchor: { sc: '/html/body/div[99]', so: 0, ec: '/html/body/div[99]', eo: 5, quote: 'gone' },
+      comments: [{ id: 'c1', text: 'hi', date: '2026-01-01' }],
+    },
+  ];
+  const { dom } = makeDOM(anns);
+  const list = dom.window.document.getElementById('ann-overlay-list');
+  assert.ok(list.querySelector('.ann-overlay-orphaned'),
+    'orphaned thread must have an orphaned badge');
+});
+
+test('overlay FAB badge shows orphaned thread count only', () => {
+  const badSc = '/html/body/div[99]';
+  const anns = [
+    { id: 'o1', anchor: { sc: badSc, so: 0, ec: badSc, eo: 5, quote: 'gone' },
+      comments: [{ id: 'c1', text: 'hi', date: '2026-01-01' }] },
+    { id: 'o2', anchor: null,
+      comments: [{ id: 'c2', text: 'hi', date: '2026-01-01' }] },
+  ];
+  const { dom } = makeDOM(anns);
+  const count = dom.window.document.getElementById('ann-overlay-count');
+  assert.equal(count.textContent, '1',
+    'FAB badge must show orphaned count (1), not total thread count (2)');
+});
+
+test('clicking resolve in overlay removes thread and POSTs /resolve', () => {
+  const anns = [
+    { id: 'res1', anchor: null, comments: [{ id: 'c1', text: 'hi', date: '2026-01-01' }] },
+  ];
+  const { dom } = makeDOM(anns);
+  const fetchCalls = [];
+  dom.window.fetch = async (url, opts) => { fetchCalls.push({ url, opts }); return { ok: true }; };
+
+  const list = dom.window.document.getElementById('ann-overlay-list');
+  const resolveBtn = list.querySelector('.ann-overlay-resolve');
+  assert.ok(resolveBtn, 'each overlay item must have a resolve button');
+  resolveBtn.dispatchEvent(new dom.window.Event('click'));
+
+  assert.equal(list.querySelectorAll('.ann-overlay-item').length, 0,
+    'thread must be removed from the overlay after resolve');
+  assert.ok(fetchCalls.some(c => c.url === '/resolve'),
+    'resolve must POST to /resolve');
 });
