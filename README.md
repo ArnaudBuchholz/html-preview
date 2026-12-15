@@ -12,6 +12,14 @@ npx html-review
 
 Then, inside your MCP-compatible agent session, call `start_review` with an absolute path to an HTML file. The tool returns a URL you open in your browser to view and annotate the page.
 
+Point an AI agent at the built-in documentation to have it set everything up for you:
+
+```bash
+npx html-review --help
+```
+
+`--help` prints agent-facing instructions — how to register the server in a harness and how the review loop works — then exits without starting the server. (`--version` prints the version.)
+
 ---
 
 ## Add to your MCP harness
@@ -140,6 +148,30 @@ Register the server in Claude Code, Cursor, and Claude Desktop using the config 
 ## Requirements
 
 - Node.js >= 20
+
+## Publishing
+
+Releases are automated with [semantic-release](https://semantic-release.gitbook.io/) and run from GitHub Actions, authenticated with npm [trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC — no long-lived `NPM_TOKEN`). The workflow mirrors [ui5-test-runner](https://github.com/ArnaudBuchholz/ui5-test-runner)'s: `semantic-release` is installed ad-hoc at release time (not a devDependency), and `scripts`/`devDependencies` are stripped from the published `package.json`.
+
+1. Land changes on `main` using [conventional commits](https://www.conventionalcommits.org/) (`fix:`, `feat:`, `feat!:`/`BREAKING CHANGE:` …) — the commit types drive the next version number.
+2. Trigger the **NPM Publish** workflow (`.github/workflows/npm-publish.yml`) from the Actions tab (`workflow_dispatch`). It installs `semantic-release` and runs it, which:
+   - computes the next version from the commits since the last tag,
+   - publishes to npm via OIDC with [provenance](https://docs.npmjs.com/generating-provenance-statements),
+   - creates the GitHub release and version tag.
+
+Tests are not run by the publish workflow — the release is manually controlled, and the CI workflow (`.github/workflows/node.js.yml`) already runs the suite on every push and pull request to `main`.
+
+Trusted publishing needs npm ≥ 11.5.1; the Node version in `.nvmrc` bundles a new-enough npm.
+
+One-time setup — configure a **Trusted Publisher** for the package on npmjs.com (package **Settings → Trusted Publisher → GitHub Actions**):
+
+- Organization/user: `ArnaudBuchholz`
+- Repository: `html-preview`
+- Workflow filename: `npm-publish.yml`
+
+No secrets are required: the workflow already grants `id-token: write` for the OIDC exchange, and the default `GITHUB_TOKEN` handles the GitHub release.
+
+> First publish: if the `html-review` package does not exist on npm yet, publish it once manually (`npm publish`) so the Trusted Publisher can be configured against it, then rely on the workflow for all subsequent releases.
 
 ## License
 

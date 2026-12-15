@@ -1,0 +1,51 @@
+name: NPM Publish
+
+# Manually triggered release, modeled on ui5-test-runner's npm-publish workflow.
+# semantic-release inspects the conventional-commit history since the last tag,
+# decides the next version, publishes to npm, creates the GitHub release and the
+# version tag.
+#
+# Authentication is npm trusted publishing (OIDC) — there is no NPM_TOKEN.
+# @semantic-release/npm (bundled with semantic-release 25) detects the GitHub
+# Actions OIDC context, enabled by the `id-token: write` permission, and the npm
+# CLI exchanges the workflow's OIDC token for a short-lived credential and
+# attaches provenance. This requires npm >= 11.5.1, which the Node version in
+# .nvmrc bundles.
+#
+# One-time setup (see README "Publishing"): configure a Trusted Publisher for the
+# `html-review` package on npmjs.com, matching this repo and this workflow file.
+#
+# Unlike ui5-test-runner there is no build step (this package ships plain JS), so
+# the build/artifact job is omitted. semantic-release itself is installed ad-hoc
+# into ./sr rather than being a devDependency, and scripts/devDependencies are
+# stripped from the published package.json — both mirroring ui5-test-runner.
+on:
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the git tag and GitHub release
+      id-token: write # npm trusted publishing (OIDC) + provenance
+      issues: write # semantic-release can comment on resolved issues
+      pull-requests: write # semantic-release can comment on merged PRs
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # semantic-release needs the full history and tags
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: 'npm'
+      - run: npm install --prefix ./sr semantic-release@25 --no-save
+      - run: |
+          mv package.json package0.json
+          jq 'del(.scripts,.devDependencies)' package0.json > package.json
+          rm package0.json
+          npx --prefix ./sr --no semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          npm_config_package_lock: false
+          npm_config_ignore_scripts: true
+          npm_config_workspaces_update: false

@@ -13,6 +13,18 @@
     "bin",
     "src"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ArnaudBuchholz/html-preview.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ArnaudBuchholz/html-preview/issues"
+  },
+  "homepage": "https://github.com/ArnaudBuchholz/html-preview#readme",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "engines": {
     "node": ">=20"
   },
