@@ -505,8 +505,7 @@ test('pending reload-pending state clears when compose is cancelled', () => {
     'reload-pending must be cleared after compose is cancelled');
 });
 
-test('llm-status working:false with dirty compose clears banner but keeps reload pending', () => {
-  const { dom, getEventSource } = makeDOM([]);
+test('llm-status working:false with dirty compose clears banner but keeps reload pending', () => {  const { dom, getEventSource } = makeDOM([]);
   const doc = dom.window.document;
 
   doc.getElementById('ann-compose-text').value = 'draft text';
@@ -516,10 +515,39 @@ test('llm-status working:false with dirty compose clears banner but keeps reload
 
   // LLM signals done — banner hides but reload-pending stays until compose clears
   getEventSource().dispatch('llm-status', { working: false });
-  // Banner should not be visible (working done) but reload-pending state governs the reload
+  const bannerAfterDone = doc.getElementById('ann-llm-status');
+  assert.ok(!bannerAfterDone.classList.contains('visible'),
+    'banner must be hidden after working:false');
+  assert.ok(bannerAfterDone.classList.contains('reload-pending'),
+    'reload-pending class must stay when compose is still dirty after working:false');
+
   // After compose clears, reload-pending is gone
   doc.getElementById('ann-compose-cancel').dispatchEvent(new dom.window.Event('click'));
   assert.ok(!doc.getElementById('ann-llm-status').classList.contains('reload-pending'),
     'reload-pending must clear after compose cancelled following working:false');
 });
 
+test('opening a new thread when reload is pending clears reload-pending state', () => {
+  const { dom, getEventSource } = makeDOM([]);
+  const doc = dom.window.document;
+  const win = dom.window;
+
+  doc.getElementById('ann-compose-text').value = 'draft text';
+  getEventSource().dispatch('reload', {});
+  assert.ok(doc.getElementById('ann-llm-status').classList.contains('reload-pending'),
+    'precondition: reload-pending set');
+
+  // Clear compose and open a new thread — simulates user abandoning draft to start annotation
+  // Since compose is now empty, checkPendingReload should fire and clear reload-pending
+  doc.getElementById('ann-compose-text').value = '';
+  const textNode = doc.querySelector('p').firstChild;
+  const range = doc.createRange();
+  range.setStart(textNode, 0);
+  range.setEnd(textNode, 5);
+  win.getSelection().removeAllRanges();
+  win.getSelection().addRange(range);
+  doc.getElementById('ann-sel-popover').dispatchEvent(new win.Event('click'));
+
+  assert.ok(!doc.getElementById('ann-llm-status').classList.contains('reload-pending'),
+    'reload-pending must clear when openNewThread is called with empty compose');
+});

@@ -211,8 +211,9 @@
     const ann = { id: 'c' + Date.now(), anchor, comments: [] };
     annotations.push(ann);
     activeAnnId = ann.id;
-    document.getElementById('ann-thread-quote').textContent = '“' + (anchor.quote || '') + '”';
+    document.getElementById('ann-thread-quote').textContent = '”' + (anchor.quote || '') + '”';
     document.getElementById('ann-compose-text').value = '';
+    checkPendingReload();
     renderThread();
     document.getElementById('ann-thread').classList.add('open');
     setTimeout(() => document.getElementById('ann-compose-text').focus(), 50);
@@ -456,12 +457,12 @@
         banner.classList.add('visible');
         llmStatusTimer = setTimeout(() => {
           banner.classList.remove('visible', 'reload-pending');
+          reloadPending = false;
           llmStatusTimer = null;
         }, 5 * 60 * 1000);
       } else {
         if (llmStatusTimer) { clearTimeout(llmStatusTimer); llmStatusTimer = null; }
-        banner.classList.remove('visible', 'reload-pending');
-        reloadPending = false;
+        banner.classList.remove('visible');
         checkPendingReload();
       }
     });
