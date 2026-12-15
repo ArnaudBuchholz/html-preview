@@ -234,6 +234,7 @@
     applyHighlights();
     // Clear the hash without pushing history
     history.replaceState(null, '', location.pathname + location.search);
+    checkPendingReload();
   }
 
   function renderThread() {
@@ -428,7 +429,7 @@
   let llmStatusTimer = null;
 
   function checkPendingReload() {
-    if (reloadPending && !document.getElementById('ann-compose-text').value.trim()) {
+    if (reloadPending && !document.getElementById('ann-thread').classList.contains('open')) {
       reloadPending = false;
       document.getElementById('ann-llm-status').classList.remove('reload-pending', 'visible');
       location.reload();
@@ -440,7 +441,7 @@
     const es = new EventSource('/events');
 
     es.addEventListener('reload', () => {
-      if (document.getElementById('ann-compose-text').value.trim()) {
+      if (document.getElementById('ann-thread').classList.contains('open')) {
         reloadPending = true;
         document.getElementById('ann-llm-status').classList.add('reload-pending', 'visible');
       } else {
