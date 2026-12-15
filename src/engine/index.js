@@ -60,6 +60,9 @@ export function engineHtml() {
     '<!-- ── Toast container ── -->\n' +
     '<div id="ann-toast-container"></div>\n\n' +
 
+    '<!-- ── LLM status banner ── -->\n' +
+    '<div id="ann-llm-status">🤖 AI is working on your document…<span id="ann-llm-reload-note"> A page reload is waiting.</span></div>\n\n' +
+
     '<!-- ── Comments overlay FAB ── -->\n' +
     '<button id="ann-overlay-btn" title="All comments">💬 <span id="ann-overlay-count"></span></button>\n\n' +
 

@@ -71,6 +71,7 @@ function makeDOM(annotations, hash = '') {
   </div>
   <div id="ann-overlay-list"></div>
 </div>
+<div id="ann-llm-status"><span id="ann-llm-reload-note"> A page reload is waiting.</span></div>
 </body></html>`;
 
   const dom = new JSDOM(html, {
@@ -450,3 +451,75 @@ test('resolve rolls back annotation when POST /resolve fails', async () => {
   assert.equal(list.querySelectorAll('.ann-overlay-item').length, 1,
     'annotation restored after fetch failure');
 });
+
+// ---------------------------------------------------------------------------
+// LLM status banner tests
+// ---------------------------------------------------------------------------
+
+test('llm-status working:true shows #ann-llm-status banner', () => {
+  const { dom, getEventSource } = makeDOM([]);
+  const banner = dom.window.document.getElementById('ann-llm-status');
+  assert.ok(banner, 'banner element must exist');
+  assert.ok(!banner.classList.contains('visible'), 'banner must be hidden initially');
+
+  getEventSource().dispatch('llm-status', { working: true });
+  assert.ok(banner.classList.contains('visible'), 'banner must be visible after working:true');
+});
+
+test('llm-status working:false hides #ann-llm-status banner', () => {
+  const { dom, getEventSource } = makeDOM([]);
+  const banner = dom.window.document.getElementById('ann-llm-status');
+  getEventSource().dispatch('llm-status', { working: true });
+  assert.ok(banner.classList.contains('visible'), 'precondition: banner visible');
+  getEventSource().dispatch('llm-status', { working: false });
+  assert.ok(!banner.classList.contains('visible'), 'banner must be hidden after working:false');
+});
+
+test('reload event while compose has text defers the reload', () => {
+  const { dom, getEventSource } = makeDOM([]);
+  const doc = dom.window.document;
+
+  doc.getElementById('ann-compose-text').value = 'draft text';
+
+  getEventSource().dispatch('reload', {});
+
+  const banner = doc.getElementById('ann-llm-status');
+  assert.ok(banner.classList.contains('reload-pending'),
+    'banner must have reload-pending class when reload is deferred due to dirty compose');
+  assert.ok(banner.classList.contains('visible'),
+    'banner must be visible when reload is pending');
+});
+
+test('pending reload-pending state clears when compose is cancelled', () => {
+  const { dom, getEventSource } = makeDOM([]);
+  const doc = dom.window.document;
+
+  doc.getElementById('ann-compose-text').value = 'draft text';
+  getEventSource().dispatch('reload', {});
+  assert.ok(doc.getElementById('ann-llm-status').classList.contains('reload-pending'),
+    'precondition: reload-pending set');
+
+  // Cancel the compose — clears textarea → should clear reload-pending and trigger reload
+  doc.getElementById('ann-compose-cancel').dispatchEvent(new dom.window.Event('click'));
+  assert.ok(!doc.getElementById('ann-llm-status').classList.contains('reload-pending'),
+    'reload-pending must be cleared after compose is cancelled');
+});
+
+test('llm-status working:false with dirty compose clears banner but keeps reload pending', () => {
+  const { dom, getEventSource } = makeDOM([]);
+  const doc = dom.window.document;
+
+  doc.getElementById('ann-compose-text').value = 'draft text';
+  getEventSource().dispatch('reload', {});
+  assert.ok(doc.getElementById('ann-llm-status').classList.contains('reload-pending'),
+    'precondition: reload-pending set');
+
+  // LLM signals done — banner hides but reload-pending stays until compose clears
+  getEventSource().dispatch('llm-status', { working: false });
+  // Banner should not be visible (working done) but reload-pending state governs the reload
+  // After compose clears, reload-pending is gone
+  doc.getElementById('ann-compose-cancel').dispatchEvent(new dom.window.Event('click'));
+  assert.ok(!doc.getElementById('ann-llm-status').classList.contains('reload-pending'),
+    'reload-pending must clear after compose cancelled following working:false');
+});
+

@@ -65,7 +65,13 @@ test('engineHtml() contains #ann-overlay panel with #ann-overlay-list', () => {
   assert.ok(html.includes('id="ann-overlay-list"'), 'should contain the overlay list container');
 });
 
+test('engineHtml() contains #ann-llm-status banner', () => {
+  const html = engineHtml();
+  assert.ok(html.includes('id="ann-llm-status"'), 'should contain the LLM status banner');
+});
+
 test('engineHtml() contains #ann-thread-resolve button in sidebar', () => {
   const html = engineHtml();
   assert.ok(html.includes('id="ann-thread-resolve"'), 'thread sidebar should have a resolve button');
 });
+
