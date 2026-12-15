@@ -67,6 +67,53 @@ async function postComment(url, payload) {
   return res.json();
 }
 
+/** Open an SSE connection to the review server and return readUntil + close. */
+async function openMcpSse(url) {
+  const ctrl = new AbortController();
+  const res = await fetch(url.replace(/\/$/, '') + '/events', {
+    signal: ctrl.signal,
+  });
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  function readUntil(str, timeoutMs = 2000) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`Timeout (${timeoutMs}ms) waiting for "${str}"`)),
+        timeoutMs,
+      );
+      async function loop() {
+        try {
+          while (!buffer.includes(str)) {
+            const { value, done } = await reader.read();
+            if (done) {
+              clearTimeout(timer);
+              reject(new Error(`SSE stream ended before "${str}" was seen`));
+              return;
+            }
+            buffer += decoder.decode(value, { stream: true });
+          }
+          clearTimeout(timer);
+          resolve(buffer);
+        } catch (err) {
+          clearTimeout(timer);
+          if (err.name === 'AbortError') resolve(buffer);
+          else reject(err);
+        }
+      }
+      loop();
+    });
+  }
+
+  async function close() {
+    ctrl.abort();
+    try { await reader.cancel(); } catch { /* AbortError is fine */ }
+  }
+
+  return { readUntil, close };
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -369,6 +416,79 @@ describe('MCP server', () => {
         'first comment in new session must be true (mtime baseline was reset by stop_review)');
     } finally {
       await client.callTool({ name: 'stop_review', arguments: {} }).catch(() => {});
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── Test T2a: next_comment broadcasts llm-status working:true ─────────────
+  it('next_comment broadcasts llm-status working:true when a comment arrives', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      const startResult = await client.callTool({ name: 'start_review', arguments: { file } });
+      const url = getText(startResult).match(/http:\/\/[^\s]+/)[0];
+
+      const sse = await openMcpSse(url);
+      try {
+        const statusPromise = sse.readUntil('"working":true', 2000);
+        await postComment(url, { threadId: 't-s1', commentId: 'c-s1', anchor: 'p', comment: 'status test' });
+        await client.callTool({ name: 'next_comment', arguments: {} });
+        await statusPromise;
+      } finally {
+        await sse.close();
+      }
+    } finally {
+      await client.callTool({ name: 'stop_review', arguments: {} }).catch(() => {});
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── Test T2b: MCP reload broadcasts llm-status working:false before reload ─
+  it('MCP reload tool broadcasts llm-status working:false before reload event', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      const startResult = await client.callTool({ name: 'start_review', arguments: { file } });
+      const url = getText(startResult).match(/http:\/\/[^\s]+/)[0];
+
+      const sse = await openMcpSse(url);
+      try {
+        const statusPromise = sse.readUntil('"working":false', 2000);
+        await client.callTool({ name: 'reload', arguments: {} });
+        const received = await statusPromise;
+        const wfPos = received.indexOf('"working":false');
+        const relPos = received.indexOf('event: reload');
+        assert.ok(wfPos !== -1, 'working:false must be broadcast');
+        assert.ok(relPos === -1 || wfPos < relPos, 'working:false must precede reload event');
+      } finally {
+        await sse.close();
+      }
+    } finally {
+      await client.callTool({ name: 'stop_review', arguments: {} }).catch(() => {});
+      await mcpSetup.server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── Test T2c: stop_review broadcasts llm-status working:false ─────────────
+  it('stop_review broadcasts llm-status working:false', async () => {
+    const { dir, file } = await makeTmpHtml();
+    const { client, mcpSetup } = await makePair();
+    try {
+      const startResult = await client.callTool({ name: 'start_review', arguments: { file } });
+      const url = getText(startResult).match(/http:\/\/[^\s]+/)[0];
+
+      const sse = await openMcpSse(url);
+      try {
+        const statusPromise = sse.readUntil('"working":false', 2000);
+        await client.callTool({ name: 'stop_review', arguments: {} });
+        await statusPromise;
+      } finally {
+        await sse.close();
+      }
+    } finally {
       await mcpSetup.server.close();
       await rm(dir, { recursive: true, force: true });
     }
