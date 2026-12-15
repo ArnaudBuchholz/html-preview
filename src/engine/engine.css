@@ -248,3 +248,24 @@ mark.ann-mark.ann-active { background: #fbbf24; outline: 2px solid #f59e0b; outl
   color: #fff; font-size: .75rem; cursor: pointer; padding: .2rem .5rem;
 }
 #ann-thread-resolve:hover { background: rgba(255,255,255,.15); }
+
+/* ── LLM status banner ── */
+#ann-llm-status {
+  display: none;
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #1e40af;
+  color: #fff;
+  padding: .5rem 1.25rem;
+  border-radius: 999px;
+  font-size: .875rem;
+  z-index: 1100;
+  pointer-events: none;
+  white-space: nowrap;
+}
+#ann-llm-status.visible { display: block; }
+#ann-llm-reload-note { display: none; }
+#ann-llm-status.reload-pending #ann-llm-reload-note { display: inline; }
+

@@ -197,8 +197,9 @@
     activeAnnId = annId;
     const ann = annotations.find(a => a.id === annId);
     if (!ann) return;
-    document.getElementById('ann-thread-quote').textContent = '“' + (ann.anchor?.quote || '') + '”';
+    document.getElementById('ann-thread-quote').textContent = '”' + (ann.anchor?.quote || '') + '”';
     document.getElementById('ann-compose-text').value = '';
+    checkPendingReload();
     renderThread();
     document.getElementById('ann-thread').classList.add('open');
     applyHighlights();
@@ -210,8 +211,9 @@
     const ann = { id: 'c' + Date.now(), anchor, comments: [] };
     annotations.push(ann);
     activeAnnId = ann.id;
-    document.getElementById('ann-thread-quote').textContent = '“' + (anchor.quote || '') + '”';
+    document.getElementById('ann-thread-quote').textContent = '”' + (anchor.quote || '') + '”';
     document.getElementById('ann-compose-text').value = '';
+    checkPendingReload();
     renderThread();
     document.getElementById('ann-thread').classList.add('open');
     setTimeout(() => document.getElementById('ann-compose-text').focus(), 50);
@@ -232,6 +234,7 @@
     applyHighlights();
     // Clear the hash without pushing history
     history.replaceState(null, '', location.pathname + location.search);
+    checkPendingReload();
   }
 
   function renderThread() {
@@ -340,6 +343,7 @@
   });
   document.getElementById('ann-compose-cancel').addEventListener('click', () => {
     document.getElementById('ann-compose-text').value = '';
+    checkPendingReload();
   });
   document.getElementById('ann-compose-text').addEventListener('keydown', e => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveComment();
@@ -360,6 +364,7 @@
     document.getElementById('ann-compose-text').value = '';
     markDirty();
     renderThread();
+    checkPendingReload();
 
     // Build history from all prior comments in this thread (role inferred by 🤖 prefix)
     const history = ann.comments
@@ -419,12 +424,48 @@
     }, 3000);
   }
 
+  /* ── LLM status banner state ── */
+  let reloadPending = false;
+  let llmStatusTimer = null;
+
+  function checkPendingReload() {
+    if (reloadPending && !document.getElementById('ann-thread').classList.contains('open')) {
+      reloadPending = false;
+      document.getElementById('ann-llm-status').classList.remove('reload-pending', 'visible');
+      location.reload();
+    }
+  }
+
   /* ── SSE client: auto-reload, toasts, reload on reconnect ── */
   function connectSSE() {
     const es = new EventSource('/events');
 
     es.addEventListener('reload', () => {
-      location.reload();
+      if (document.getElementById('ann-thread').classList.contains('open')) {
+        reloadPending = true;
+        document.getElementById('ann-llm-status').classList.add('reload-pending', 'visible');
+      } else {
+        location.reload();
+      }
+    });
+
+    es.addEventListener('llm-status', e => {
+      let data = {};
+      try { data = JSON.parse(e.data); } catch { /* ignore */ }
+      const banner = document.getElementById('ann-llm-status');
+      if (data.working) {
+        if (llmStatusTimer) { clearTimeout(llmStatusTimer); }
+        banner.classList.add('visible');
+        llmStatusTimer = setTimeout(() => {
+          banner.classList.remove('visible', 'reload-pending');
+          reloadPending = false;
+          llmStatusTimer = null;
+        }, 5 * 60 * 1000);
+      } else {
+        if (llmStatusTimer) { clearTimeout(llmStatusTimer); llmStatusTimer = null; }
+        banner.classList.remove('visible');
+        checkPendingReload();
+      }
     });
 
     es.addEventListener('toast', e => {

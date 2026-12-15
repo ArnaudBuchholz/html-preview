@@ -144,6 +144,9 @@ export function createMcpServer(options = {}) {
       }
 
       // A comment arrived: build the payload.
+      // Signal to the browser that the LLM is now working on this comment.
+      activeReview.broadcast('llm-status', { working: true });
+
       // Determine whether the HTML file changed since the last comment.
       // Note: this stat runs (and updates lastCommentFileMtime) even when full:true is
       // requested — a compacted-context agent re-reads the file, so the next default
@@ -227,6 +230,7 @@ export function createMcpServer(options = {}) {
           ],
         };
       }
+      activeReview.broadcast('llm-status', { working: false });
       activeReview.broadcast('reload', { at: new Date().toISOString() });
       if (toast) {
         activeReview.broadcast('toast', { message: toast });
@@ -256,6 +260,7 @@ export function createMcpServer(options = {}) {
       activeReview = null;
       activeFile = null;
       lastCommentFileMtime = null;
+      review.broadcast('llm-status', { working: false });
       await review.close();
       return {
         content: [{ type: 'text', text: 'Review stopped.' }],

@@ -71,6 +71,7 @@ function makeDOM(annotations, hash = '') {
   </div>
   <div id="ann-overlay-list"></div>
 </div>
+<div id="ann-llm-status"><span id="ann-llm-reload-note"> A page reload is waiting.</span></div>
 </body></html>`;
 
   const dom = new JSDOM(html, {
@@ -449,4 +450,103 @@ test('resolve rolls back annotation when POST /resolve fails', async () => {
 
   assert.equal(list.querySelectorAll('.ann-overlay-item').length, 1,
     'annotation restored after fetch failure');
+});
+
+// ---------------------------------------------------------------------------
+// LLM status banner tests
+// ---------------------------------------------------------------------------
+
+test('llm-status working:true shows #ann-llm-status banner', () => {
+  const { dom, getEventSource } = makeDOM([]);
+  const banner = dom.window.document.getElementById('ann-llm-status');
+  assert.ok(banner, 'banner element must exist');
+  assert.ok(!banner.classList.contains('visible'), 'banner must be hidden initially');
+
+  getEventSource().dispatch('llm-status', { working: true });
+  assert.ok(banner.classList.contains('visible'), 'banner must be visible after working:true');
+});
+
+test('llm-status working:false hides #ann-llm-status banner', () => {
+  const { dom, getEventSource } = makeDOM([]);
+  const banner = dom.window.document.getElementById('ann-llm-status');
+  getEventSource().dispatch('llm-status', { working: true });
+  assert.ok(banner.classList.contains('visible'), 'precondition: banner visible');
+  getEventSource().dispatch('llm-status', { working: false });
+  assert.ok(!banner.classList.contains('visible'), 'banner must be hidden after working:false');
+});
+
+test('reload event while thread is open defers the reload', () => {
+  const { dom, getEventSource } = makeDOM([]);
+  const doc = dom.window.document;
+
+  doc.getElementById('ann-thread').classList.add('open');
+
+  getEventSource().dispatch('reload', {});
+
+  const banner = doc.getElementById('ann-llm-status');
+  assert.ok(banner.classList.contains('reload-pending'),
+    'banner must have reload-pending class when reload is deferred due to open thread');
+  assert.ok(banner.classList.contains('visible'),
+    'banner must be visible when reload is pending');
+});
+
+test('pending reload-pending state clears when thread is closed', () => {
+  const { dom, getEventSource } = makeDOM([]);
+  const doc = dom.window.document;
+
+  doc.getElementById('ann-thread').classList.add('open');
+  getEventSource().dispatch('reload', {});
+  assert.ok(doc.getElementById('ann-llm-status').classList.contains('reload-pending'),
+    'precondition: reload-pending set');
+
+  // Close the thread — thread no longer open → checkPendingReload fires
+  doc.getElementById('ann-thread-close').dispatchEvent(new dom.window.Event('click'));
+  assert.ok(!doc.getElementById('ann-llm-status').classList.contains('reload-pending'),
+    'reload-pending must be cleared after thread is closed');
+});
+
+test('llm-status working:false with open thread hides banner but keeps reload pending', () => {
+  const { dom, getEventSource } = makeDOM([]);
+  const doc = dom.window.document;
+
+  doc.getElementById('ann-thread').classList.add('open');
+  getEventSource().dispatch('reload', {});
+  assert.ok(doc.getElementById('ann-llm-status').classList.contains('reload-pending'),
+    'precondition: reload-pending set');
+
+  // LLM signals done — banner hides but reload-pending stays until thread closes
+  getEventSource().dispatch('llm-status', { working: false });
+  const bannerAfterDone = doc.getElementById('ann-llm-status');
+  assert.ok(!bannerAfterDone.classList.contains('visible'),
+    'banner must be hidden after working:false');
+  assert.ok(bannerAfterDone.classList.contains('reload-pending'),
+    'reload-pending class must stay when thread is still open after working:false');
+
+  // After thread closes, reload-pending is gone
+  doc.getElementById('ann-thread-close').dispatchEvent(new dom.window.Event('click'));
+  assert.ok(!doc.getElementById('ann-llm-status').classList.contains('reload-pending'),
+    'reload-pending must clear after thread closed following working:false');
+});
+
+test('opening a new annotation does not trigger deferred reload', () => {
+  const { dom, getEventSource } = makeDOM([]);
+  const doc = dom.window.document;
+  const win = dom.window;
+
+  doc.getElementById('ann-thread').classList.add('open');
+  getEventSource().dispatch('reload', {});
+  assert.ok(doc.getElementById('ann-llm-status').classList.contains('reload-pending'),
+    'precondition: reload-pending set');
+
+  // Select text to open a new thread — thread stays open, reload must stay pending
+  const textNode = doc.querySelector('p').firstChild;
+  const range = doc.createRange();
+  range.setStart(textNode, 0);
+  range.setEnd(textNode, 5);
+  win.getSelection().removeAllRanges();
+  win.getSelection().addRange(range);
+  doc.getElementById('ann-sel-popover').dispatchEvent(new win.Event('click'));
+
+  assert.ok(doc.getElementById('ann-llm-status').classList.contains('reload-pending'),
+    'reload-pending must stay when a new thread is opened (thread stays open)');
 });
